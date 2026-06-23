@@ -1,0 +1,1093 @@
+# Product Requirement Document (PRD) - Portal Karyawan
+
+## 1. Pendahuluan
+
+### 1.1 Ringkasan Eksekutif
+Portal Karyawan adalah sistem manajemen kehadiran dan produktivitas berbasis web yang dirancang untuk perusahaan dengan jumlah karyawan kecil hingga menengah. Aplikasi ini memungkinkan karyawan untuk melakukan absensi, mengisi jurnal harian, mengajukan cuti dan izin, serta melihat jadwal shift. Admin memiliki akses penuh untuk mengelola data karyawan, shift, jadwal, dan rekap laporan. Sistem ini dibangun menggunakan Google Apps Script sebagai backend dengan Google Sheets sebagai database, dan frontend menggunakan HTML, CSS, dan JavaScript murni (vanilla) dengan pendekatan Single Page Application (SPA).
+
+### 1.2 Tujuan Bisnis
+- **Efisiensi Operasional**: Mengotomatiskan proses absensi, jurnal, dan pengajuan cuti/izin.
+- **Transparansi**: Memberikan visibilitas real-time terhadap kehadiran dan produktivitas karyawan.
+- **Akurasi Data**: Mengurangi kesalahan manual dalam pencatatan kehadiran dan cuti.
+- **Pengambilan Keputusan**: Menyediakan laporan dan rekap yang dapat diandalkan untuk manajemen.
+
+### 1.3 Ruang Lingkup
+Aplikasi mencakup modul:
+- Autentikasi (Login/Logout)
+- Dashboard (Karyawan & Admin)
+- Absensi dengan Verifikasi Foto & Lokasi
+- Jurnal Kerja Harian
+- Pengajuan Cuti
+- Pengajuan Izin/Sakit
+- Manajemen Karyawan (Admin)
+- Jadwal Shift (Admin)
+- Rekap Absensi, Jurnal, Cuti & Izin (Admin)
+- Pengaturan Sistem (Admin)
+- Manajemen Akun (Karyawan)
+
+### 1.4 Sasaran Pengguna
+| Peran | Deskripsi |
+|-------|-----------|
+| **Karyawan** | Melakukan absensi, mengisi jurnal, mengajukan cuti/izin, melihat dashboard, dan mengelola akun sendiri. |
+| **Admin** | Mengelola data karyawan, shift, jadwal, melihat rekap, dan mengonfigurasi pengaturan sistem. |
+
+---
+
+## 2. Arsitektur & Teknologi
+
+### 2.1 Arsitektur Sistem
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                         Frontend (SPA)                          │
+├─────────────────────────────────────────────────────────────────┤
+│  HTML5  │  CSS3  │  JavaScript (Vanilla)  │  Leaflet (Peta)    │
+│                                                                 │
+│  - auth.js, router.js, main.js, modal.js, mobile.js            │
+│  - dashboard.js, absensi.js, jurnal.js, cuti.js, izin.js       │
+│  - face-recognition.js                                         │
+│  - admin-dashboard.js, admin-employees.js, admin-reports.js    │
+│  - shift-schedule.js, settings.js, account-settings.js         │
+├─────────────────────────────────────────────────────────────────┤
+│                         API Layer                               │
+├─────────────────────────────────────────────────────────────────┤
+│                    api.js (fetch API)                           │
+│                    Endpoint: Google Apps Script Web App         │
+├─────────────────────────────────────────────────────────────────┤
+│                         Backend                                 │
+├─────────────────────────────────────────────────────────────────┤
+│  Google Apps Script (Code.gs, Database.gs)                     │
+│  Google Sheets (Data Storage)                                  │
+│  Time-Driven Triggers (Shift Sync)                             │
+├─────────────────────────────────────────────────────────────────┤
+│                     Database (Google Sheets)                    │
+├─────────────────────────────────────────────────────────────────┤
+│  Users │ Employees │ Attendance │ Journals │ Leaves │ Izin      │
+│  Settings │ Shifts │ ShiftSchedule                             │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### 2.2 Stack Teknologi
+
+| Komponen | Teknologi |
+|----------|-----------|
+| **Frontend** | HTML5, CSS3 (Custom Properties), Vanilla JS (ES6+) |
+| **Backend** | Google Apps Script (server-side) |
+| **Database** | Google Sheets (spreadsheet-based) |
+| **Peta & Geolokasi** | Leaflet.js, Geolocation API (browser) |
+| **Font & Ikon** | Google Fonts (Poppins), Font Awesome 6 |
+| **Deployment** | Google Apps Script Web App (Web deployment) |
+| **Version Control** | (Tidak disebutkan, namun dapat menggunakan Git) |
+
+### 2.3 Aliran Data
+
+1. **Autentikasi**: Frontend mengirim email & password → API (GAS) → Validasi di Sheets `Users` atau `Employees` → Kembalikan data session.
+2. **Absensi**: Karyawan klik tombol → Kamera mengambil foto & GPS lokasi → Data dikirim ke API → API simpan ke sheet `Attendance`.
+3. **Cuti/Izin**: Form pengajuan → API simpan ke sheet `Leaves`/`Izin` → Admin approve/reject → API sinkronisasi ke `Attendance` (membuat status cuti/izin).
+4. **Jurnal**: Form jurnal → API simpan ke sheet `Journals`.
+5. **Jadwal Shift**: Admin pilih bulan & assign shift per hari per karyawan → API simpan ke sheet `ShiftSchedule`.
+6. **Sinkronisasi Shift**: Trigger harian jam 00:00 → Baca sheet `ShiftSchedule` untuk hari ini → Update field `shift` di `Employees`.
+
+---
+
+## 3. Fitur & Fungsionalitas (Use Case)
+
+### 3.1 Manajemen Autentikasi
+
+#### 3.1.1 Login
+| ID | UC-01 |
+|----|-------|
+| **Deskripsi** | Pengguna masuk ke sistem dengan email dan password. |
+| **Prekondisi** | Akun telah terdaftar di `Users` (admin) atau `Employees` (karyawan). |
+| **Aktor** | Admin, Karyawan |
+| **Alur** | 1. Pengguna membuka halaman login.<br>2. Memilih peran (Admin/Karyawan).<br>3. Mengisi email dan password.<br>4. Sistem memverifikasi di sheet terkait.<br>5. Jika valid, buat session dan arahkan ke dashboard sesuai role. |
+| **Postkondisi** | Session tersimpan di localStorage; pengguna diarahkan ke dashboard. |
+
+#### 3.1.2 Logout
+| ID | UC-02 |
+|----|-------|
+| **Deskripsi** | Pengguna keluar dari sistem. |
+| **Aktor** | Admin, Karyawan |
+| **Alur** | 1. Klik tombol logout (sidebar atau mobile).<br>2. Konfirmasi logout.<br>3. Hapus session dan redirect ke login. |
+
+#### 3.1.3 Ubah Password (Profil)
+| ID | UC-03 |
+|----|-------|
+| **Deskripsi** | Pengguna mengubah password dari modal profil. |
+| **Aktor** | Admin, Karyawan |
+| **Alur** | 1. Klik avatar atau nama di sidebar.<br>2. Modal profil terbuka.<br>3. Masukkan old password, new password, dan konfirmasi.<br>4. API verifikasi old password dan update password di sheet terkait. |
+
+---
+
+### 3.2 Dashboard Karyawan
+
+#### 3.2.1 Greeting & Shift
+| ID | UC-04 |
+|----|-------|
+| **Deskripsi** | Menampilkan sapaan berdasarkan waktu (pagi/siang/sore/malam), nama karyawan, dan shift hari ini. |
+| **Sumber Data** | Session karyawan (nama), API `getTodayAttendance` (shift), format waktu dari browser. |
+
+#### 3.2.2 Statistik Kehadiran Bulanan
+| ID | UC-05 |
+|----|-------|
+| **Deskripsi** | Donut chart dan legend menampilkan present, late, absent untuk bulan berjalan (atau bulan lalu). |
+| **Sumber Data** | API `getAttendance(userId)`; difilter berdasarkan bulan & dihitung: hadir = clockIn ada, terlambat = status "Terlambat"/"Late", alpha = hari kerja - hadir - cuti - izin. |
+
+#### 3.2.3 Sesi Hari Ini & Progress
+| ID | UC-06 |
+|----|-------|
+| **Deskripsi** | Menampilkan waktu clock-in, clock-out, durasi kerja, dan progress bar. |
+| **Sumber Data** | API `getTodayAttendance(userId)`. |
+
+#### 3.2.4 Aksi Cepat
+| ID | UC-07 |
+|----|-------|
+| **Deskripsi** | Tombol akses cepat ke absensi, jurnal, dan pengajuan cuti. |
+| **Alur** | Klik tombol → navigasi ke halaman terkait. |
+
+#### 3.2.5 Kehadiran Minggu Ini (Bar Chart)
+| ID | UC-08 |
+|----|-------|
+| **Deskripsi** | Bar chart durasi kerja per hari (Senin-Minggu) dengan warna berbeda (cuti, izin, weekend). |
+| **Sumber Data** | Attendance, Leaves, Izin; dihitung durasi kerja dari clock-in/out atau status cuti/izin. |
+
+#### 3.2.6 Aktivitas Terbaru
+| ID | UC-09 |
+|----|-------|
+| **Deskripsi** | 5 aktivitas terakhir (clock-in, clock-out, jurnal, cuti, izin) dengan timestamp relatif. |
+| **Sumber Data** | Attendance, Journals, Leaves, Izin. |
+
+---
+
+### 3.3 Absensi (Karyawan)
+
+#### 3.3.1 Tampilan Status & Shift
+| ID | UC-10 |
+|----|-------|
+| **Deskripsi** | Menampilkan shift hari ini, jam kerja, dan status ring absensi (menunggu/aktif/istirahat/selesai). |
+| **Sumber Data** | API `getTodayAttendance(userId)`. |
+
+#### 3.3.2 Live Clock
+| ID | UC-11 |
+|----|-------|
+| **Deskripsi** | Menampilkan jam dan tanggal real-time (detik) di header absensi. |
+| **Sumber Data** | `setInterval` di JavaScript. |
+
+#### 3.3.3 Clock In (dengan Verifikasi Foto & Lokasi)
+| ID | UC-12 |
+|----|-------|
+| **Deskripsi** | Karyawan melakukan clock-in dengan foto dan lokasi sebagai verifikasi. |
+| **Alur** | 1. Klik tombol "Clock In".<br>2. Navigasi ke halaman `face-recognition`.<br>3. Kamera aktif, wajah di-frame, GPS diambil.<br>4. Klik "Ambil Foto".<br>5. Sistem verifikasi lokasi (jika diaktifkan).<br>6. Klik "Konfirmasi Absensi".<br>7. Foto & lokasi dikirim ke API `saveAttendance`.<br>8. Status ring berubah & timeline terupdate. |
+| **Syarat** | Belum clock-in hari ini. |
+| **Penanganan Cut/Izin** | Jika hari ini ada cuti/izin disetujui, tombol clock-in tidak aktif. |
+
+#### 3.3.4 Istirahat (Break)
+| ID | UC-13 |
+|----|-------|
+| **Deskripsi** | Karyawan memulai & mengakhiri istirahat dengan verifikasi foto & lokasi. |
+| **Alur** | Mirip UC-12, action `break` & `after-break`. |
+| **Syarat** | Sudah clock-in; belum break atau sudah break-end. |
+
+#### 3.3.5 Lembur (Overtime)
+| ID | UC-14 |
+|----|-------|
+| **Deskripsi** | Karyawan memulai lembur dengan verifikasi foto & lokasi. |
+| **Syarat** | Sudah clock-in; belum overtime; belum clock-out. |
+| **Catatan** | Ada flag `temp_overtime_started` di storage untuk mencegah double submit. |
+
+#### 3.3.6 Clock Out
+| ID | UC-15 |
+|----|-------|
+| **Deskripsi** | Karyawan melakukan clock-out dengan verifikasi foto & lokasi. |
+| **Syarat** | Sudah clock-in; belum clock-out. |
+
+#### 3.3.7 Timeline & Riwayat
+| ID | UC-16 |
+|----|-------|
+| **Deskripsi** | Timeline hari ini menampilkan status langkah-langkah absensi; riwayat absensi di tabel. |
+| **Sumber Data** | API `getAttendance(userId)`. |
+
+---
+
+### 3.4 Jurnal Kerja (Karyawan)
+
+#### 3.4.1 Navigasi Tanggal
+| ID | UC-17 |
+|----|-------|
+| **Deskripsi** | Navigasi maju/mundur per hari menggunakan tombol panah. |
+
+#### 3.4.2 Lihat & Isi Jurnal
+| ID | UC-18 |
+|----|-------|
+| **Deskripsi** | Menampilkan jurnal untuk tanggal yang dipilih; jika belum ada, form kosong. |
+| **Field Jurnal** | Tugas yang dikerjakan, Pencapaian/Hasil, Kendala/Tantangan, Rencana Besok, Foto Dokumentasi. |
+| **Sumber Data** | API `getJournals(userId)`. |
+
+#### 3.4.3 Simpan Jurnal
+| ID | UC-19 |
+|----|-------|
+| **Deskripsi** | Simpan jurnal untuk tanggal saat ini (atau tanggal yang dipilih). |
+| **Alur** | 1. Isi semua field (tugas wajib).<br>2. Klik "Simpan Jurnal".<br>3. API `saveJournal` (insert/update berdasarkan userId + date).<br>4. Status badge berubah menjadi "Tersimpan". |
+
+#### 3.4.4 Riwayat Jurnal
+| ID | UC-20 |
+|----|-------|
+| **Deskripsi** | Daftar jurnal terbaru (10 item) dengan preview, filter (cari), sort (terbaru/terlama). |
+| **Sumber Data** | API `getJournals(userId)`. |
+
+#### 3.4.5 Detail & Edit
+| ID | UC-21 |
+|----|-------|
+| **Deskripsi** | Klik ikon mata untuk melihat detail jurnal; klik ikon edit untuk navigasi ke tanggal terkait. |
+
+#### 3.4.6 Ringkasan Bulan Ini
+| ID | UC-22 |
+|----|-------|
+| **Deskripsi** | Statistik: jumlah jurnal terisi, belum diisi, dan streak (hari berturut-turut mengisi jurnal). |
+
+---
+
+### 3.5 Pengajuan Cuti (Karyawan)
+
+#### 3.5.1 Lihat Sisa Cuti
+| ID | UC-23 |
+|----|-------|
+| **Deskripsi** | Menampilkan sisa cuti tahunan (dari `Employees.leaveBalance`). |
+| **Sumber Data** | API `getEmployeeProfile(userId)` atau langsung dari session. |
+
+#### 3.5.2 Ajukan Cuti
+| ID | UC-24 |
+|----|-------|
+| **Deskripsi** | Mengisi form jenis cuti, tanggal, durasi (otomatis), alasan. |
+| **Sumber Data** | API `submitLeave`. |
+| **Validasi** | Durasi tidak boleh 0; jika annual, durasi ≤ sisa cuti. |
+
+#### 3.5.3 Riwayat & Status
+| ID | UC-25 |
+|----|-------|
+| **Deskripsi** | Daftar pengajuan cuti dengan status (Menunggu/Disetujui/Ditolak). |
+| **Filter** | Berdasarkan status. |
+| **Aksi** | Karyawan dapat membatalkan pengajuan yang masih pending. |
+
+#### 3.5.4 Ringkasan Statistik
+| ID | UC-26 |
+|----|-------|
+| **Deskripsi** | Jumlah cuti pending, approved, rejected. |
+
+#### 3.5.5 Sinkronisasi dengan Absensi
+| ID | UC-27 |
+|----|-------|
+| **Deskripsi** | Saat admin menyetujui cuti, sistem otomatis membuat/update entry di `Attendance` dengan status "Cuti Tahunan"/dll untuk setiap hari cuti. |
+| **Lokasi Kode** | `_syncLeaveToAttendance` di `Leave.gs`. |
+
+---
+
+### 3.6 Pengajuan Izin (Karyawan)
+
+#### 3.6.1 Ajukan Izin
+| ID | UC-28 |
+|----|-------|
+| **Deskripsi** | Mengisi form jenis izin (Sakit/Izin Penting/Keadaan Darurat/Dinas Luar), tanggal, durasi, alasan, dan upload lampiran (opsional). |
+| **Sumber Data** | API `submitIzin`. |
+
+#### 3.6.2 Verifikasi Foto & Lokasi
+| ID | UC-29 |
+|----|-------|
+| **Deskripsi** | Sama seperti absensi, pengajuan izin juga disertai verifikasi foto & lokasi untuk mencegah manipulasi. |
+| **Alur** | 1. Isi form izin.<br>2. Klik tombol "Verifikasi Wajah & Lokasi".<br>3. Proses foto & GPS seperti UC-12.<br>4. Data verifikasi dikirim ke API `submitIzin`. |
+
+#### 3.6.3 Riwayat & Status
+| ID | UC-30 |
+|----|-------|
+| **Deskripsi** | Daftar pengajuan izin dengan status (Menunggu/Disetujui/Ditolak), lengkap dengan lampiran jika ada. |
+| **Aksi** | Karyawan dapat membatalkan pengajuan yang pending. |
+
+#### 3.6.4 Ringkasan Statistik
+| ID | UC-31 |
+|----|-------|
+| **Deskripsi** | Jumlah izin pending, approved, rejected. |
+
+#### 3.6.5 Sinkronisasi dengan Absensi
+| ID | UC-32 |
+|----|-------|
+| **Deskripsi** | Saat admin menyetujui izin, sistem buat/update entry di `Attendance` dengan status "Sakit"/"Izin Penting"/dll. |
+
+---
+
+### 3.7 Admin Dashboard
+
+#### 3.7.1 Statistik Ringkasan
+| ID | UC-33 |
+|----|-------|
+| **Deskripsi** | Kartu statistik: Total Karyawan, Hadir Hari Ini, Tidak Hadir, Terlambat, Sedang Cuti, Menunggu Approval. |
+| **Sumber Data** | API `getEmployees`, `getAllAttendance`, `getAllLeaves`, `getAllIzin`. |
+
+#### 3.7.2 Aktivitas Terbaru
+| ID | UC-34 |
+|----|-------|
+| **Deskripsi** | Daftar aktivitas terbaru (clock-in, cuti, jurnal, dll) dari semua karyawan. |
+
+#### 3.7.3 Karyawan Datang Hari Ini
+| ID | UC-35 |
+|----|-------|
+| **Deskripsi** | Daftar karyawan yang sudah clock-in hari ini. |
+
+---
+
+### 3.8 Manajemen Karyawan (Admin)
+
+#### 3.8.1 Daftar Karyawan (CRUD)
+| ID | UC-36 |
+|----|-------|
+| **Deskripsi** | Tabel dengan kolom: Nama, ID, Departemen, Jabatan, Shift, Status, Aksi. |
+| **Filter** | Departemen, Status, Search (nama/email). |
+| **Aksi** | Lihat, Edit, Hapus. |
+
+#### 3.8.2 Tambah Karyawan
+| ID | UC-37 |
+|----|-------|
+| **Deskripsi** | Form modal untuk menambah karyawan: Nama, Email, Password, Departemen (autocomplete), Jabatan, Shift, Status, Tanggal Bergabung, Sisa Cuti. |
+| **Sumber Data** | API `addEmployee`. |
+| **Validasi** | Email unik; password minimal 4 karakter. |
+
+#### 3.8.3 Edit Karyawan
+| ID | UC-38 |
+|----|-------|
+| **Deskripsi** | Modal edit dengan field yang sama; password opsional (kosongkan jika tidak diubah). |
+| **Sumber Data** | API `updateEmployee`. |
+
+#### 3.8.4 Hapus Karyawan
+| ID | UC-39 |
+|----|-------|
+| **Deskripsi** | Konfirmasi hapus; API `deleteEmployee`. |
+
+---
+
+### 3.9 Rekap Laporan (Admin)
+
+#### 3.9.1 Rekap Absensi
+| ID | UC-40 |
+|----|-------|
+| **Deskripsi** | Tabel ringkasan per karyawan per bulan: Nama, Departemen, Hadir, Telat, Cuti, Izin, Alpha, Total. |
+| **Filter** | Bulan, Departemen, Status (Hadir/Tidak Hadir/Terlambat). |
+| **Aksi** | Klik "Lihat" → Modal detail per hari. |
+| **Export** | CSV, Cetak. |
+
+#### 3.9.2 Rekap Jurnal
+| ID | UC-41 |
+|----|-------|
+| **Deskripsi** | Tabel jurnal per karyawan: Tanggal, Nama, Departemen, Tugas (preview), Foto, Status (Terisi/Kosong). |
+| **Filter** | Bulan, Karyawan, Status. |
+| **Aksi** | Lihat detail jurnal, Hapus. |
+| **Export** | CSV, Cetak. |
+
+#### 3.9.3 Rekap Cuti & Izin
+| ID | UC-42 |
+|----|-------|
+| **Deskripsi** | Tabel gabungan cuti & izin: Nama, Departemen, Jenis, Tanggal, Durasi, Alasan, Status. |
+| **Filter** | Bulan, Jenis (Cuti/Izin/Sakit), Status (Menunggu/Disetujui/Ditolak). |
+| **Aksi** | Setujui, Tolak, Hapus, Lihat detail. |
+| **Export** | CSV, Cetak. |
+
+---
+
+### 3.10 Jadwal Shift (Admin)
+
+#### 3.10.1 Tampilan Jadwal Bulanan
+| ID | UC-43 |
+|----|-------|
+| **Deskripsi** | Tabel matrix: baris = karyawan, kolom = tanggal (1-31). Setiap sel adalah dropdown shift (Pagi, Siang, Malam, Libur). |
+| **Sumber Data** | API `getShiftScheduleForMonth(yearMonth)`. |
+| **Filter** | Departemen, Pencarian nama. |
+| **Scroll** | Horizontal scroll untuk 31 hari. |
+
+#### 3.10.2 Ubah Shift (Per Sel)
+| ID | UC-44 |
+|----|-------|
+| **Deskripsi** | Pilih nilai dropdown → langsung tersimpan ke backend via API `saveShiftScheduleItem`. |
+| **Feedback** | Toast sukses/gagal. |
+
+#### 3.10.3 Salin dari Bulan Lalu
+| ID | UC-45 |
+|----|-------|
+| **Deskripsi** | Tombol untuk menyalin seluruh jadwal dari bulan sebelumnya ke bulan sekarang. |
+| **Sumber Data** | API `getShiftScheduleForMonth(lastMonth)` → `saveShiftScheduleBulk`. |
+
+#### 3.10.4 Sinkronisasi Otomatis Shift
+| ID | UC-46 |
+|----|-------|
+| **Deskripsi** | Trigger GAS jam 00:00 setiap hari memperbarui `Employees.shift` berdasarkan `ShiftSchedule` untuk tanggal hari ini. |
+| **Lokasi Kode** | `autoUpdateDailyShifts` di `Settings.gs`. |
+
+#### 3.10.5 Ringkasan Bulan Ini
+| ID | UC-47 |
+|----|-------|
+| **Deskripsi** | Total karyawan, jumlah shift Pagi, Siang, Malam, Libur untuk seluruh karyawan di bulan tersebut. |
+
+---
+
+### 3.11 Pengaturan (Admin)
+
+#### 3.11.1 Informasi Perusahaan
+| ID | UC-48 |
+|----|-------|
+| **Deskripsi** | Nama Perusahaan, Logo URL; disimpan di `Settings` sheet. |
+| **Efek** | Update tampilan sidebar, login, dan judul browser. |
+
+#### 3.11.2 Informasi Kontak & Umum
+| ID | UC-49 |
+|----|-------|
+| **Deskripsi** | Alamat, Telepon, Email Support, Jam Operasional. |
+
+#### 3.11.3 Tampilan Halaman Login
+| ID | UC-50 |
+|----|-------|
+| **Deskripsi** | URL Logo, Nama Perusahaan, Tagline, Bentuk Logo (Bulat/Persegi lengkung/Persegi), Efek Bayangan, Animasi (Float/Pulse/Tanpa), Ukuran Logo (Login & Sidebar). |
+
+#### 3.11.4 Pengaturan Shift
+| ID | UC-51 |
+|----|-------|
+| **Deskripsi** | CRUD shift: Nama, Jam Masuk, Jam Pulang, Tanggal Berlaku (opsional untuk shift khusus). |
+| **Sumber Data** | API `getShifts`, `addShift`, `updateShift`, `deleteShift`. |
+
+#### 3.11.5 Hari Kerja
+| ID | UC-52 |
+|----|-------|
+| **Deskripsi** | Checkbox Senin-Minggu untuk menentukan hari kerja. |
+| **Sumber Data** | `working_days` di `Settings` (format JSON). |
+
+#### 3.11.6 Pengaturan Lokasi Absensi
+| ID | UC-53 |
+|----|-------|
+| **Deskripsi** | Latitude, Longitude, Radius (meter) lokasi perusahaan untuk validasi GPS. |
+| **Sumber Data** | API `saveLocationSettings`. |
+
+#### 3.11.7 Pengaturan Sistem
+| ID | UC-54 |
+|----|-------|
+| **Deskripsi** | Early In Threshold, Rajin Threshold, Toleransi Keterlambatan, Batas Outside, Face Recognition (on/off), Location Tracking (on/off), Default Sisa Cuti. |
+| **Sumber Data** | `Settings` sheet. |
+
+---
+
+### 3.12 Pengaturan Akun (Karyawan)
+
+#### 3.12.1 Ganti Password
+| ID | UC-55 |
+|----|-------|
+| **Deskripsi** | Form untuk mengubah password akun (karyawan saja; admin via modal profil). |
+
+---
+
+## 4. Spesifikasi Fungsional (Detail)
+
+### 4.1 Modul Autentikasi
+- **Login**:
+  - Role dipilih via radio button (Admin/Karyawan).
+  - Jika role "Admin", validasi di `Users` sheet.
+  - Jika role "Karyawan", validasi di `Employees` sheet.
+  - Password default karyawan: `1234` jika tidak diset.
+  - Session disimpan di `localStorage` dengan key `session`.
+- **Logout**: Hapus session dan redirect ke login.
+
+### 4.2 Modul Absensi
+- **State Management**:
+  - `waiting`: Belum clock-in.
+  - `clocked-in`: Sudah clock-in, belum istirahat / sudah selesai istirahat.
+  - `on-break`: Sedang istirahat.
+  - `completed`: Sudah clock-out.
+  - `blocked`: Hari ini ada cuti/izin disetujui → semua tombol disabled.
+  - `libur`: Shift = "Libur" → tidak bisa absen.
+- **Verifikasi**:
+  - Kamera: `navigator.mediaDevices.getUserMedia`.
+  - Lokasi: `navigator.geolocation.getCurrentPosition` (dengan fallback ke akurasi rendah jika timeout).
+  - Validasi lokasi: hitung jarak Haversine dari lokasi karyawan ke koordinat toko; jika dalam radius, lolos.
+- **Status Absensi (Otomatis)**:
+  - Saat clock-in, hitung selisih waktu dengan `shift.startTime`.
+  - **Early In** = lebih awal ≥ `early_in_threshold` menit.
+  - **Rajin** = lebih awal ≥ `diligent_threshold` menit (tapi < `early_in_threshold`).
+  - **On Time** = selisih ≤ `late_tolerance` menit.
+  - **Terlambat** = selisih > `late_tolerance` menit.
+  - **Outside** = clock-in setelah shift end (toleransi 0) atau clock-out setelah shift end + `outside_tolerance`.
+  - **Lembur** = clock-out setelah shift end dan ada `overtimeStart`.
+
+### 4.3 Modul Jurnal
+- **Foto**: Kompres ke JPEG kualitas 0.8, disimpan sebagai base64 di sheet (ukuran terbatas).
+- **Validasi**: Field `tasks` wajib diisi.
+
+### 4.4 Modul Cuti & Izin
+- **Sinkronisasi**:
+  - Saat admin approve cuti/izin, entry attendance dibuat/update per hari.
+  - Saat admin reject, entry attendance dihapus.
+- **Durasi Cuti**: Dihitung otomatis dari selisih start-end + 1 hari.
+- **Lampiran Izin**: File diupload ke backend sebagai base64 (sheet).
+
+### 4.5 Modul Admin - Rekap
+- **Perhitungan Alpha**: Total hari kerja di bulan tsb - hadir - cuti - izin.
+- **Join Date**: Karyawan yang bergabung di pertengahan bulan, kehadiran dihitung dari tanggal join.
+
+### 4.6 Modul Shift Schedule
+- **Database**: Sheet `ShiftSchedule` dengan kolom `id, userId, date, shift`.
+- **Trigger**: `autoUpdateDailyShifts` dijalankan oleh time-driven trigger setiap hari jam 00:00 WIB.
+
+### 4.7 Modul Settings
+- **working_days**: Disimpan sebagai JSON string di `Settings` sheet dengan key `working_days`.
+- **Default Leave Balance**: Digunakan saat admin menambah karyawan baru (field `leaveBalance`).
+
+---
+
+## 5. Spesifikasi Non-Fungsional
+
+### 5.1 Kinerja & Skalabilitas
+- **Waktu Respons**: Ideal < 2 detik untuk operasi CRUD; verifikasi foto & GPS < 5 detik.
+- **Batch Operation**: Untuk jadwal shift, save per sel → API call per perubahan; minimalisir lag dengan UI feedback.
+- **Database**: Google Sheets memiliki batas 10 juta sel; asumsi data ≤ 100 karyawan × 5 tahun = 500.000 baris → masih aman.
+
+### 5.2 Keamanan
+- **Autentikasi**: Password disimpan plain text di Sheets (kelemahan); saran: implementasikan hashing di masa depan.
+- **Validasi Lokasi**: Mencegah absensi palsu dengan GPS dan radius toko.
+- **Role-Based Access**:
+  - Admin: akses ke semua modul manajemen & rekap.
+  - Karyawan: akses terbatas ke modul pribadi.
+- **CORS**: Google Apps Script Web App diatur untuk menerima permintaan dari origin mana pun (default).
+
+### 5.3 Pengalaman Pengguna (UX)
+- **Responsive**: Desain mobile-first; sidebar bisa collapsed; bottom nav untuk mobile.
+- **Feedback**: Toast notification untuk semua aksi; loading indicator di pojok kanan atas; overlay loading untuk operasi berat.
+- **Validasi Form**: Client-side validation (required, min length, etc.).
+- **Error Handling**: Pesan error yang user-friendly; fallback ke localStorage saat offline.
+
+### 5.4 Kompatibilitas
+- **Browser**: Chrome ≥ 60, Firefox ≥ 60, Safari ≥ 12, Edge ≥ 79.
+- **Perangkat**: Desktop, Tablet, Smartphone (iOS/Android).
+- **Kamera & GPS**: Membutuhkan izin user; jika tidak diberikan, tampilkan pesan error.
+
+### 5.5 Pemeliharaan & Monitoring
+- **Logging**: `console.log` di kode (untuk debugging).
+- **Error Log**: Tidak ada mekanisme sentral; bisa ditambahkan dengan `Logger.log` di GAS.
+- **Update Kode**: Deployment via GAS Web App; perubahan frontend manual.
+
+### 5.6 Ketersediaan (Availability)
+- **Google Sheets Uptime**: Tergantung pada Google; SLA 99.9%.
+- **GAS Quota**: 20.000 eksekusi/hari untuk akun free; jika melebihi, perlu upgrade.
+
+---
+
+## 6. Struktur Data (Database)
+
+### 6.1 Sheet: Users
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| name | String | Nama lengkap admin |
+| email | String | Email login admin |
+| password | String | Password plain text |
+| role | String | "admin" |
+| avatar | String | URL avatar (ui-avatars.com) |
+| createdAt | String | ISO timestamp |
+| readNotifs | String | JSON array of notification IDs |
+
+### 6.2 Sheet: Employees
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| name | String | Nama lengkap |
+| email | String | Email login karyawan |
+| department | String | Departemen |
+| position | String | Jabatan |
+| shift | String | Shift default (Pagi/Siang/Malam) |
+| status | String | active / on-leave / inactive |
+| joinDate | String | YYYY-MM-DD |
+| avatar | String | URL avatar |
+| password | String | Password plain text (default: 1234) |
+| leaveBalance | Number | Sisa cuti tahunan |
+| readNotifs | String | JSON array of notification IDs |
+
+### 6.3 Sheet: Attendance
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| userId | Number | Foreign Key ke Employees.id |
+| date | String | YYYY-MM-DD |
+| shift | String | Nama shift hari itu |
+| clockIn | String | HH:MM |
+| clockOut | String | HH:MM |
+| breakStart | String | HH:MM |
+| breakEnd | String | HH:MM |
+| overtimeStart | String | HH:MM |
+| status | String | On Time / Terlambat / Early In / Rajin / Outside / Lembur / Cuti / Izin / dll |
+| verificationPhoto | String | Base64 foto |
+| verificationLocation | String | JSON {lat, lng, accuracy, distance} |
+| verificationTimestamp | String | ISO timestamp |
+
+### 6.4 Sheet: Journals
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| userId | Number | Foreign Key |
+| date | String | YYYY-MM-DD |
+| tasks | String | Tugas dikerjakan |
+| achievements | String | Pencapaian |
+| obstacles | String | Kendala |
+| plan | String | Rencana besok |
+| photo | String | Base64 foto |
+| updatedAt | String | ISO timestamp |
+
+### 6.5 Sheet: Leaves
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| userId | Number | Foreign Key |
+| type | String | annual / sick / important / maternity / other |
+| typeLabel | String | Cuti Tahunan / Cuti Sakit / dll |
+| startDate | String | YYYY-MM-DD |
+| endDate | String | YYYY-MM-DD |
+| duration | Number | Jumlah hari |
+| reason | String | Alasan |
+| status | String | pending / approved / rejected |
+| appliedAt | String | ISO timestamp |
+
+### 6.6 Sheet: Izin
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| userId | Number | Foreign Key |
+| type | String | sick / permission / emergency / out_of_office |
+| typeLabel | String | Sakit / Izin Penting / dll |
+| date | String | YYYY-MM-DD |
+| duration | Number | Jumlah hari |
+| reason | String | Alasan |
+| status | String | pending / approved / rejected |
+| hasAttachment | Boolean | Ada lampiran atau tidak |
+| verificationPhoto | String | Base64 foto |
+| verificationLocation | String | JSON lokasi |
+| verificationTimestamp | String | ISO timestamp |
+| appliedAt | String | ISO timestamp |
+
+### 6.7 Sheet: Settings
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| key | String | Nama pengaturan |
+| value | String | Nilai pengaturan |
+
+**Daftar Keys**:
+- `company_name`, `company_logo`, `login_logo_url`, `login_company_name`, `login_tagline`, `login_logo_shape`, `login_logo_shadow`, `login_animation_effect`, `login_logo_size`, `sidebar_logo_size`
+- `company_address`, `company_phone`, `company_email`, `company_hours`
+- `working_days` (JSON string)
+- `early_in_threshold`, `diligent_threshold`, `late_tolerance`, `outside_tolerance`
+- `face_recognition`, `location_tracking`
+- `default_leave_balance`
+- `company_lat`, `company_lng`, `company_radius`
+
+### 6.8 Sheet: Shifts
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| name | String | Nama shift |
+| startTime | String | HH:MM |
+| endTime | String | HH:MM |
+| date | String | YYYY-MM-DD (opsional; khusus) |
+
+### 6.9 Sheet: ShiftSchedule
+| Field | Tipe | Deskripsi |
+|-------|------|-----------|
+| id | Number | Primary Key |
+| userId | Number | Foreign Key ke Employees.id |
+| date | String | YYYY-MM-DD |
+| shift | String | Nama shift / Libur / (kosong) |
+
+---
+
+## 7. Alur & Integrasi Sistem
+
+### 7.1 Alur Verifikasi Absensi (Foto & GPS)
+
+```
+[User Klik tombol Absensi]
+    ↓
+[Router navigasi ke face-recognition]
+    ↓
+[Camera diaktifkan via getUserMedia]
+    ↓
+[Geolocation diambil (enableHighAccuracy: true)]
+    ↓
+[User klik "Ambil Foto"]
+    ↓
+[Canvas capture frame video → base64 JPEG]
+    ↓
+[Stop camera stream]
+    ↓
+[Tampilkan preview foto]
+    ↓
+[Validasi lokasi (jarak Haversine vs company_lat/lng)]
+    ↓
+[Tombol "Konfirmasi" enabled jika foto & lokasi valid]
+    ↓
+[Klik Konfirmasi → data dikirim ke API]
+    ↓
+[API saveAttendance / submitIzin]
+    ↓
+[Redirect ke halaman asal]
+```
+
+### 7.2 Alur Sinkronisasi Cuti/Izin ke Attendance
+
+```
+[Admin Approve Cuti via Rekap Cuti & Izin]
+    ↓
+[API approveLeave(id) / approveIzin(id)]
+    ↓
+[_syncLeaveToAttendance / _syncIzinToAttendance]
+    ↓
+[Loop per hari dalam periode cuti/izin]
+    ↓
+[Cek Attendance: jika ada entry untuk userId + date]
+    ├── Ada → update status = typeLabel, kosongkan jam
+    └── Tidak ada → insert new entry dengan status = typeLabel
+```
+
+### 7.3 Alur Sinkronisasi Shift Otomatis
+
+```
+[Trigger GAS jam 00:00 setiap hari]
+    ↓
+[autoUpdateDailyShifts()]
+    ↓
+[Baca semua ShiftSchedule untuk tanggal hari ini]
+    ↓
+[Loop setiap entry]
+    ↓
+[Update Employees.shift = schedule.shift]
+    ↓
+[Log jumlah karyawan yang diupdate]
+```
+
+---
+
+## 8. Antarmuka Pengguna (UI/UX)
+
+### 8.1 Halaman Login
+- **Elemen**: Logo perusahaan (dengan shape & shadow), Nama Perusahaan, Tagline, Form (Email, Password, Role selector), Footer.
+- **Animasi**: Floating icons (icon-1 s.d icon-6); logo bisa animate (float/pulse).
+
+### 8.2 Sidebar (Desktop)
+- **Logo & Brand**: Logo mini + nama perusahaan.
+- **Menu**: Terbagi berdasarkan role (Employee Menu / Admin Menu).
+- **User Profile**: Avatar, nama, role, tombol logout.
+
+### 8.3 Bottom Navigation (Mobile)
+- **Item**: Home, Absen, Izin, Jurnal, Cuti, Akun (untuk karyawan).
+- **Admin**: Bottom nav tidak muncul; diganti dengan hamburger menu.
+
+### 8.4 Halaman Dashboard
+- **Welcome Card**: Sapaan dinamis + shift hari ini.
+- **Statistik Kehadiran**: Donut chart + legend.
+- **Sesi Hari Ini**: Clock-in, clock-out, durasi, progress bar.
+- **Aksi Cepat**: 4 tombol (Clock In, Clock Out, Jurnal, Ajukan Cuti).
+- **Kehadiran Minggu Ini**: Bar chart dengan warna status.
+- **Aktivitas Terbaru**: 5 item terakhir.
+
+### 8.5 Halaman Absensi
+- **Header**: Shift name, jam kerja, live clock.
+- **Status Ring**: Warna sesuai state (waiting/active/on-break/completed/blocked).
+- **Tombol Aksi**: 5 tombol (Clock In, Istirahat, Selesai Istirahat, Lembur, Clock Out) — dinamis disabled/enabled.
+- **Timeline**: 4 langkah dengan status dot.
+- **Riwayat**: Tabel dengan 10 record terakhir + thumbnail foto.
+
+### 8.6 Halaman Face Recognition
+- **Camera Preview**: Video stream + face overlay.
+- **Verification Status**: Lokasi (dengan peta Leaflet) & status validasi.
+- **Aksi**: Ambil Foto, Ulangi, Konfirmasi Absensi.
+
+### 8.7 Halaman Jurnal
+- **Date Selector**: Navigasi hari.
+- **Form**: 4 textarea + upload foto.
+- **Status Badge**: Tersimpan / Belum Diisi / Menunggu.
+- **Summary**: Jumlah jurnal terisi, belum diisi, streak.
+- **Riwayat**: 10 item terakhir dengan preview.
+
+### 8.8 Halaman Cuti
+- **Leave Balance**: Kartu sisa cuti.
+- **Form**: Jenis, tanggal, durasi, alasan.
+- **Summary**: Pending, Approved, Rejected.
+- **Riwayat**: Daftar pengajuan + tombol delete (pending).
+
+### 8.9 Halaman Izin
+- **Form**: Jenis, tanggal, durasi, alasan, upload lampiran.
+- **Verifikasi**: Tombol "Verifikasi Wajah & Lokasi" → redirect ke face-recognition.
+
+### 8.10 Halaman Admin Dashboard
+- **6 Stat Cards**: Total Karyawan, Hadir Hari Ini, Tidak Hadir, Terlambat, Sedang Cuti, Menunggu Approval.
+- **Charts**: Placeholder (bisa dikembangkan dengan Chart.js).
+- **Aktivitas Terbaru**: Daftar activity item.
+- **Karyawan Datang Hari Ini**: Daftar avatar + nama.
+
+### 8.11 Halaman Data Karyawan
+- **Filters**: Search, Departemen, Status.
+- **Tabel**: Nama, ID, Departemen, Jabatan, Shift, Status, Aksi (Lihat, Edit, Hapus).
+- **Pagination**: 10 per halaman.
+
+### 8.12 Halaman Rekap Absensi
+- **Filters**: Bulan, Departemen, Status.
+- **Tabel**: Nama, Departemen, Hadir, Telat, Cuti, Izin, Alpha, Total, Aksi.
+- **Mobile Cards**: Alternatif untuk mobile.
+
+### 8.13 Halaman Rekap Jurnal
+- **Filters**: Bulan, Karyawan, Status.
+- **Tabel**: Tanggal, Nama, Departemen, Tugas, Foto, Status, Aksi.
+
+### 8.14 Halaman Rekap Cuti & Izin
+- **Filters**: Bulan, Jenis, Status.
+- **Tabel**: Nama, Departemen, Jenis, Tanggal, Durasi, Alasan, Status, Aksi (Setujui, Tolak, Hapus, Lihat).
+
+### 8.15 Halaman Jadwal Shift
+- **Filters**: Bulan, Departemen, Search.
+- **Table Matrix**: Karyawan × Tanggal (scroll horizontal).
+- **Legend**: Warna shift.
+- **Summary**: Total karyawan, shift count.
+
+### 8.16 Halaman Settings
+- **Cards**: Informasi Perusahaan, Kontak, Tampilan Login, Shift, Hari Kerja, Lokasi, Sistem, Default Cuti.
+
+### 8.17 Halaman Pengaturan Akun
+- **Form Ganti Password** (untuk karyawan).
+
+---
+
+## 9. User Journey (End-to-End)
+
+### 9.1 Journey: Karyawan Baru Melakukan Absensi
+
+1. **Login** → Dashboard.
+2. **Klik "Clock In"** di dashboard atau navigasi ke Absensi.
+3. **Halaman Face Recognition**:
+   - Kamera menyala, GPS diambil.
+   - Klik "Ambil Foto".
+   - Tunggu verifikasi lokasi.
+   - Klik "Konfirmasi Absensi".
+4. **Berhasil** → Kembali ke halaman Absensi; status ring berubah "Sedang Bekerja"; timeline "Clock In" berwarna hijau.
+5. **Klik "Istirahat"** → verifikasi foto & lokasi lagi.
+6. **Klik "Selesai Istirahat"** → verifikasi lagi.
+7. **Klik "Clock Out"** → verifikasi terakhir.
+8. **Riwayat** muncul di tabel.
+
+### 9.2 Journey: Karyawan Mengisi Jurnal
+
+1. **Navigasi ke Jurnal** → Tanggal hari ini otomatis terpilih.
+2. **Isi textarea** (tugas wajib).
+3. **Upload foto** (opsional).
+4. **Klik "Simpan Jurnal"** → toast sukses; badge menjadi "Tersimpan".
+5. **Lihat riwayat** di bawah; klik mata untuk detail.
+
+### 9.3 Journey: Karyawan Mengajukan Cuti
+
+1. **Navigasi ke Cuti** → Lihat sisa cuti.
+2. **Isi form**:
+   - Jenis Cuti.
+   - Tanggal Mulai & Selesai (durasi otomatis).
+   - Alasan.
+3. **Klik "Ajukan Cuti"** → toast sukses; muncul di riwayat dengan status "Menunggu".
+4. **Admin menyetujui** → status berubah "Disetujui"; entry attendance terbuat.
+
+### 9.4 Journey: Admin Menyetujui Cuti
+
+1. **Navigasi ke Rekap Cuti & Izin**.
+2. **Filter bulan** → daftar pengajuan muncul.
+3. **Klik "Setujui"** di baris pengajuan → toast sukses; status berubah.
+4. **Sistem otomatis** membuat entry attendance untuk hari-hari cuti.
+
+### 9.5 Journey: Admin Mengatur Jadwal Shift
+
+1. **Navigasi ke Jadwal Shift** → Pilih bulan.
+2. **Tabel matrix** muncul dengan dropdown di setiap sel.
+3. **Pilih shift** di dropdown → otomatis tersimpan ke database.
+4. **Klik "Salin dari Bulan Lalu"** → copy semua jadwal.
+5. **Trigger otomatis** jam 00:00 akan mengupdate shift karyawan sesuai jadwal hari ini.
+
+---
+
+## 10. Risiko & Mitigasi
+
+| Risiko | Dampak | Mitigasi |
+|--------|--------|----------|
+| Google Sheets downtime | Aplikasi tidak bisa diakses | Gunakan fallback ke localStorage (data terakhir) |
+| Quota GAS terlampaui | API tidak responsif | Optimasi batch operation; upgrade ke Google Workspace |
+| Password plaintext | Risiko keamanan | Implementasi hashing (bcrypt) di masa depan |
+| Foto base64 besar | Sheet cepat penuh | Kompresi (JPEG 0.8) & batas upload 5MB |
+| Lokasi GPS tidak akurat | Absensi gagal | Fallback ke akurasi rendah; admin bisa menonaktifkan validasi lokasi |
+| Browser tidak support kamera/GPS | Fitur absensi tidak berjalan | Tampilkan pesan error; sediakan manual entry (future) |
+| Conflict data (concurrent edit) | Data overwrite | GAS `LockService` untuk mencegah race condition |
+| Trigger shift tidak jalan | Karyawan shift tidak update | Admin bisa menjalankan manual via menu Settings |
+
+---
+
+## 11. Kebutuhan Deployment
+
+### 11.1 Backend (Google Apps Script)
+1. Buat project di [script.google.com](https://script.google.com).
+2. Salin semua file `.gs` ke project:
+   - `Code.gs`
+   - `Database.gs`
+   - `Auth.gs`
+   - `Employee.gs`
+   - `Attendance.gs`
+   - `Journal.gs`
+   - `Leave.gs`
+   - `Permission.gs`
+   - `Settings.gs`
+3. Buat spreadsheet baru atau gunakan yang sudah ada.
+4. **Ganti `SPREADSHEET_ID`** di `Database.gs` dengan ID spreadsheet target.
+5. Jalankan `initDatabase()` dari editor GAS untuk membuat sheet & seed data.
+6. Deploy sebagai Web App:
+   - Execute as: "Me"
+   - Who has access: "Anyone, even anonymous" (atau hanya domain perusahaan)
+   - Copy URL Web App.
+7. **Ganti `API_BASE_URL`** di `api.js` dengan URL Web App.
+
+### 11.2 Frontend (HTML + JS + CSS)
+1. Buat folder proyek:
+   ```
+   portal-karyawan/
+   ├── index.html
+   ├── css/
+   │   ├── main.css
+   │   ├── login.css
+   │   ├── dashboard.css
+   │   ├── absensi.css
+   │   ├── jurnal.css
+   │   ├── cuti.css
+   │   ├── izin.css
+   │   ├── settings.css
+   │   ├── shift-schedule.css
+   │   ├── mobile.css
+   │   ├── admin.css
+   │   ├── face-rec.css
+   │   └── modal.css
+   └── js/
+       ├── api.js
+       ├── main.js
+       ├── router.js
+       ├── auth.js
+       ├── modal.js
+       ├── dashboard.js
+       ├── absensi.js
+       ├── face-recognition.js
+       ├── izin.js
+       ├── jurnal.js
+       ├── cuti.js
+       ├── admin-dashboard.js
+       ├── admin-employees.js
+       ├── admin-reports.js
+       ├── shift-schedule.js
+       ├── settings.js
+       ├── account-settings.js
+       └── mobile.js
+   ```
+2. Hosting: GitHub Pages, Netlify, Vercel, atau hosting statis lainnya.
+3. Pastikan CORS di GAS Web App sudah diatur.
+
+### 11.3 Environment Variables
+- `API_BASE_URL` di `api.js` (disesuaikan dengan URL Web App).
+- `SPREADSHEET_ID` di `Database.gs`.
+
+### 11.4 Maintenance
+- **Backup Data**: Secara berkala copy spreadsheet.
+- **Update Trigger**: Jalankan `setupDailyTrigger()` dari editor GAS.
+- **Monitoring**: Cek log di GAS (View → Logs).
+
+---
+
+## 12. Future Improvements (Roadmap)
+
+### 12.1 Short-Term (3-6 bulan)
+- **Notifikasi Real-Time**: Integrasi dengan Web Push Notification atau email.
+- **Export PDF**: Untuk laporan rekap.
+- **Dashboard Chart**: Implementasi Chart.js untuk visualisasi lebih baik.
+
+### 12.2 Medium-Term (6-12 bulan)
+- **Manajemen Role yang Lebih Granular**: Super Admin, Manager, HRD.
+- **Integrasi dengan Google Calendar**: Untuk cuti & jadwal shift.
+- **Mobile App**: Menggunakan React Native atau Flutter.
+
+### 12.3 Long-Term (1-2 tahun)
+- **Migrasi ke Database Relasional**: PostgreSQL/MySQL untuk performa lebih baik.
+- **Backend REST API**: Menggunakan Node.js/Express atau Python/Flask.
+- **Face Recognition dengan AI**: Menggunakan Face API atau TensorFlow.js.
+- **Multi-Company Support**: Satu aplikasi untuk banyak perusahaan (multi-tenant).
+
+---
+
+## 13. Lampiran
+
+### 13.1 Glossary
+| Istilah | Definisi |
+|---------|----------|
+| Clock In | Proses menandai awal shift kerja. |
+| Clock Out | Proses menandai akhir shift kerja. |
+| Break | Waktu istirahat di tengah shift. |
+| Overtime | Lembur; kerja di luar jam shift. |
+| Alpha | Tidak hadir tanpa keterangan. |
+| Outside | Absensi di luar jam kerja (invalid). |
+| Early In | Datang lebih awal dari shift. |
+| Rajin | Datang lebih awal (tidak terlalu awal). |
+| Streak | Jumlah hari berturut-turut mengisi jurnal. |
+| Face Recognition | Verifikasi identitas dengan wajah. |
+| Location Tracking | Verifikasi lokasi menggunakan GPS. |
+
+### 13.2 Daftar Endpoint API
+
+| Endpoint (action) | Deskripsi |
+|-------------------|-----------|
+| `login` | Autentikasi user |
+| `changePassword` | Ubah password |
+| `getEmployeeProfile` | Ambil profil karyawan |
+| `updateEmployeeEmail` | Update email karyawan |
+| `updateEmployeeLeaveBalance` | Update sisa cuti (admin) |
+| `getAttendance` | Ambil semua attendance user |
+| `getTodayAttendance` | Ambil attendance hari ini |
+| `saveAttendance` | Simpan attendance |
+| `getAllAttendance` | Ambil semua attendance (admin) |
+| `getJournals` | Ambil jurnal user |
+| `saveJournal` | Simpan jurnal |
+| `getAllJournals` | Ambil semua jurnal (admin) |
+| `deleteJournal` | Hapus jurnal |
+| `getLeaves` | Ambil cuti user |
+| `submitLeave` | Ajukan cuti |
+| `approveLeave` | Setujui cuti |
+| `rejectLeave` | Tolak cuti |
+| `getAllLeaves` | Ambil semua cuti (admin) |
+| `deleteLeave` | Hapus cuti |
+| `getIzin` | Ambil izin user |
+| `submitIzin` | Ajukan izin |
+| `approveIzin` | Setujui izin |
+| `rejectIzin` | Tolak izin |
+| `getAllIzin` | Ambil semua izin (admin) |
+| `deleteIzin` | Hapus izin |
+| `getEmployees` | Ambil semua karyawan |
+| `addEmployee` | Tambah karyawan |
+| `updateEmployee` | Update karyawan |
+| `deleteEmployee` | Hapus karyawan |
+| `getSettings` | Ambil pengaturan |
+| `saveSetting` | Simpan pengaturan |
+| `getShifts` | Ambil semua shift |
+| `addShift` | Tambah shift |
+| `updateShift` | Update shift |
+| `deleteShift` | Hapus shift |
+| `getDepartments` | Ambil daftar departemen |
+| `getShiftScheduleForMonth` | Ambil jadwal shift bulan |
+| `saveShiftScheduleBulk` | Simpan banyak jadwal shift |
+| `saveShiftScheduleItem` | Simpan satu jadwal shift |
+| `getApprovedLeavesForMonth` | Ambil cuti/izin approved per bulan |
+| `getLocationSettings` | Ambil pengaturan lokasi |
+| `saveLocationSettings` | Simpan pengaturan lokasi |
+| `updateReadNotifs` | Update notifikasi yang sudah dibaca |
+| `initDatabase` | Inisialisasi database |
+| `repairDatabase` | Perbaiki struktur database |
+| `autoUpdateDailyShifts` | Sinkronisasi shift harian |
+| `setupDailyTrigger` | Pasang trigger harian |
+
+### 13.3 Sampel UI (Mockup)
+
+*(Lihat file HTML dan CSS yang disediakan untuk detail UI)*
+
+---
